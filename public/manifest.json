@@ -1,0 +1,21 @@
+{
+  "name": "Vinted Bot Alertes",
+  "short_name": "VintedBot",
+  "description": "Bot d'alertes en temps réel pour Vinted",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#09b1ba",
+  "icons": [
+    {
+      "src": "https://www.vinted.fr/favicon.ico",
+      "sizes": "64x64",
+      "type": "image/x-icon"
+    },
+    {
+      "src": "https://www.vinted.fr/assets/v-logo-fb9e27c737c35a8f4393656338e3e6f6631f471e466e9261f221379d9e4e613c.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    }
+  ]
+}
