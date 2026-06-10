@@ -1,7 +1,6 @@
 require('dotenv').config();
 const express = require('express');
 const webpush = require('web-push');
-const fs = require('fs').promises;
 const path = require('path');
 
 const app = express();
@@ -10,7 +9,6 @@ app.use(express.static(path.join(__dirname, 'public')));
 
 const PORT = process.env.PORT || 3000;
 
-// Configuration des notifications
 webpush.setVapidDetails(
     process.env.VAPID_EMAIL || 'mailto:example@yourdomain.com',
     process.env.VAPID_PUBLIC_KEY || '',
@@ -21,54 +19,58 @@ let config = { keywords: '' };
 let seenItems = [];
 let subscriptions = [];
 let scanCount = 0;
+let lastError = "Aucun scan effectué";
 let vintedCookie = null;
 
-// Fonction pour récupérer l'accès à Vinted
 async function fetchCookie() {
     try {
-        console.log('Récupération de la session...');
-        const response = await fetch('https://www.vinted.fr', {
-            headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/122.0.0.0 Safari/537.36' }
+        const response = await fetch('https://www.vinted.fr/catalog', {
+            headers: { 
+                'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1'
+            }
         });
         const cookies = response.headers.get('set-cookie');
         vintedCookie = cookies ? cookies.split(',').map(c => c.split(';')[0]).join('; ') : '';
-        console.log('Session Vinted : OK');
-    } catch (e) { 
-        console.log('Erreur session Vinted');
-        vintedCookie = ''; 
+        return true;
+    } catch (e) {
+        lastError = "Erreur de connexion Vinted";
+        return false;
     }
 }
 
-// Fonction qui cherche les articles
 async function scrapeVinted() {
     if (!config.keywords) return;
-    if (vintedCookie === null) await fetchCookie();
+    if (!vintedCookie) await fetchCookie();
 
     try {
-        const url = `https://www.vinted.fr/api/v2/catalog/items?search_text=${encodeURIComponent(config.keywords)}&order=newest_first&per_page=20`;
+        const url = `https://www.vinted.fr/api/v2/catalog/items?search_text=${encodeURIComponent(config.keywords)}&order=newest_first`;
         const res = await fetch(url, {
             headers: {
-                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/122.0.0.0 Safari/537.36',
+                'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1',
                 'Cookie': vintedCookie,
                 'Accept': 'application/json'
             }
         });
 
         if (res.status === 401 || res.status === 403) {
-            vintedCookie = null; // Session expirée, on recommencera au prochain tour
+            lastError = "Vinted nous bloque (403/401)";
+            vintedCookie = null;
+            return;
+        }
+
+        if (!res.ok) {
+            lastError = `Erreur Vinted ${res.status}`;
             return;
         }
 
         const data = await res.json();
-        const items = data.items || [];
-        
-        scanCount++; // On augmente le compteur si ça marche
+        scanCount++;
+        lastError = "En cours... ✅";
 
-        // Si on trouve des nouveaux trucs
+        const items = data.items || [];
         const newItems = items.filter(item => !seenItems.includes(item.id));
         
         if (newItems.length > 0 && seenItems.length > 0) {
-            console.log(newItems.length + ' nouveaux articles !');
             newItems.forEach(item => {
                 const payload = JSON.stringify({
                     title: item.title,
@@ -78,18 +80,15 @@ async function scrapeVinted() {
                 subscriptions.forEach(sub => webpush.sendNotification(sub, payload).catch(() => {}));
             });
         }
-        
-        // On mémorise les articles vus
         seenItems = [...new Set([...seenItems, ...items.map(i => i.id)])].slice(-500);
     } catch (err) {
-        console.log('Erreur lors du scan');
+        lastError = "Erreur technique";
     }
 }
 
-// --- LES ROUTES ---
 app.post('/api/config', (req, res) => {
     config = req.body;
-    seenItems = []; // On vide pour forcer un nouveau scan
+    seenItems = [];
     scanCount = 0;
     scrapeVinted();
     res.json({ success: true });
@@ -101,12 +100,9 @@ app.post('/api/subscribe', (req, res) => {
 });
 
 app.get('/api/status', (req, res) => {
-    res.json({ scanCount, vapidPublicKey: process.env.VAPID_PUBLIC_KEY });
+    res.json({ scanCount, lastError, vapidPublicKey: process.env.VAPID_PUBLIC_KEY });
 });
 
-app.get('/api/alerts', (req, res) => res.json([])); // Pour éviter les erreurs d'interface
-
-// Démarrage du scan toutes les 30 secondes
 setInterval(scrapeVinted, 30000);
 
-app.listen(PORT, () => console.log(`Le bot est prêt sur le port ${PORT}`));
+app.listen(PORT, () => console.log(`Serveur prêt`));

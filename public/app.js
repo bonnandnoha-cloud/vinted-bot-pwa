@@ -23,11 +23,18 @@ async function fetchStatus() {
         const res = await fetch('/api/status');
         const data = await res.json();
         publicVapidKey = data.vapidPublicKey;
-        statusBadge.textContent = data.scanCount > 0 ? `Actif (${data.scanCount} scans)` : 'Actif, en attente...';
+        
+        if (data.scanCount > 0) {
+            statusBadge.textContent = `Actif (${data.scanCount} scans)`;
+            statusBadge.style.background = '#e8f7f8';
+            statusBadge.style.color = '#09b1ba';
+        } else {
+            statusBadge.textContent = data.lastError || 'Initialisation...';
+            statusBadge.style.background = '#fff3e0';
+            statusBadge.style.color = '#e65100';
+        }
     } catch (err) {
         statusBadge.textContent = 'Erreur serveur';
-        statusBadge.style.background = '#ffebee';
-        statusBadge.style.color = '#c62828';
     }
 }
 
